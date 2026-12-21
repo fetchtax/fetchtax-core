@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{title}}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="favicon.svg">
+  {{{redocHead}}}
+  <style>
+    body { margin: 0; }
+    /* The console's colours (quickstart/console/public/style.css). Dark mode keeps Redoc's own. */
+    :root:not(.dark) {
+      --color-primary-base: #0a5c2b;
+      --color-primary-active: #06361f;
+      --link-color-primary: #0a5c2b;
+      --link-color-primary-hover: #06361f;
+      --link-color-visited: #0a5c2b;
+      --sidebar-bg-color: #f7f6f5;
+    }
+  </style>
+</head>
+<body>{{{redocHTML}}}</body>
+</html>

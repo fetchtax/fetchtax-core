@@ -58,8 +58,9 @@ Your application drives fetchtax Open Source Edition through its web API:
 
 - [Connecting your application](docs/integration.md): which calls to make, in
   which order.
-- [OpenAPI specification](docs/openapi.yaml): the request, response and errors
-  of every call.
+- [API reference](https://fetchtax.github.io/fetchtax-core/): the request,
+  response and errors of every call, generated from the
+  [OpenAPI specification](docs/openapi.yaml).
 
 ## Security model
 

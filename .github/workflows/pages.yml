@@ -1,0 +1,65 @@
+name: pages
+
+# Publishes docs/openapi.yaml as an API reference on GitHub Pages:
+# https://fetchtax.github.io/fetchtax-core/
+# Pull requests only build it. Publishing needs Settings > Pages > Source set
+# to "GitHub Actions".
+
+on:
+  pull_request:
+    paths:
+      - docs/openapi.yaml
+      - .github/pages/**
+      - .github/workflows/pages.yml
+      - quickstart/console/public/favicon.svg
+  push:
+    branches: [main]
+    paths:
+      - docs/openapi.yaml
+      - .github/pages/**
+      - .github/workflows/pages.yml
+      - quickstart/console/public/favicon.svg
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the API reference
+        # Same Redocly CLI version as the lint step in ci.yml
+        env:
+          REDOCLY_TELEMETRY: "off"
+        run: |
+          mkdir _site
+          cp docs/openapi.yaml quickstart/console/public/favicon.svg _site/
+          npx -y @redocly/cli@2.97.0 build-docs docs/openapi.yaml \
+            --output _site/index.html --inlineBundle \
+            --template .github/pages/template.hbs --title "fetchtax engine API"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  publish:
+    # Only from main, never from pull requests or forks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'fetchtax/fetchtax-core'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
