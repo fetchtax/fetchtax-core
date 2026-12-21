@@ -30,7 +30,7 @@ jobs:
         env:
           REDOCLY_TELEMETRY: "off"
         run: |
-          npx -y @redocly/cli@2.14.0 lint docs/openapi.yaml
+          npx -y @redocly/cli@2.97.0 lint docs/openapi.yaml
           npm ci --prefix tests/openapi --no-audit --no-fund
           node --test tests/openapi/*.test.mjs
       - name: Quickstart console type check and unit tests

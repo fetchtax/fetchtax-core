@@ -6,7 +6,7 @@ info:
   description: |
     The engine is a set of Supabase Edge Functions. Your application, the
     **integration**, signs users in with Supabase Auth and calls the entry
-    points below. [integration.md](integration.md) explains the order of the
+    points below. [integration.md](https://github.com/fetchtax/fetchtax-core/blob/main/docs/integration.md) explains the order of the
     calls, resuming work and clean-up; this file describes each call's
     request, response and errors.
 
@@ -45,11 +45,11 @@ tags:
     description: |
       Store and remove a user's data source accounts. Called by your server
       only, with the Supabase secret key, never by a user's browser
-      ([connections](connections.md), [adapters](adapters.md)).
+      ([connections](https://github.com/fetchtax/fetchtax-core/blob/main/docs/connections.md), [adapters](https://github.com/fetchtax/fetchtax-core/blob/main/docs/adapters.md)).
   - name: Export
-    description: Build a DATEV export of a period ([export](export.md)).
+    description: Build a DATEV export of a period ([export](https://github.com/fetchtax/fetchtax-core/blob/main/docs/export.md)).
   - name: Data
-    description: Delete a user's data ([ground rules, section 5](ground-rules.md#5-deleting-data)).
+    description: Delete a user's data ([ground rules, section 5](https://github.com/fetchtax/fetchtax-core/blob/main/docs/ground-rules.md#5-deleting-data)).
 security:
   - userToken: []
     publishableKey: []
@@ -65,14 +65,14 @@ paths:
 
         - `stripe`: a restricted key of the account itself, or an account
           connected to the deployment's Stripe Connect platform
-          ([Stripe adapter](adapters/stripe.md)).
+          ([Stripe adapter](https://github.com/fetchtax/fetchtax-core/blob/main/docs/adapters/stripe.md)).
         - `shopify`: a custom app the merchant created in their shop (with
           its client id and secret), or the deployment's public app
-          ([Shopify adapter](adapters/shopify.md)). Public app connections
+          ([Shopify adapter](https://github.com/fetchtax/fetchtax-core/blob/main/docs/adapters/shopify.md)). Public app connections
           need the app's edge function secrets, or are refused with
           `not_configured`.
         - `paypal`: a REST app of the account that has Transaction Search
-          enabled ([PayPal adapter](adapters/paypal.md)).
+          enabled ([PayPal adapter](https://github.com/fetchtax/fetchtax-core/blob/main/docs/adapters/paypal.md)).
 
         Keys aren't checked here: a wrong one makes the first sync fail.
       security:
@@ -210,7 +210,7 @@ paths:
         Creates a DATEV export job for a period and the given connections,
         and returns it. Nothing runs yet: call `export-run` next. The
         database checks the inputs; a value it refuses fails the call with
-        the check's error ([export, data lifetime and limits](export.md#data-lifetime-and-limits)).
+        the check's error ([export, data lifetime and limits](https://github.com/fetchtax/fetchtax-core/blob/main/docs/export.md#data-lifetime-and-limits)).
       requestBody:
         required: true
         content:
@@ -857,7 +857,7 @@ components:
           description: |
             Each side (debit, credit) of each journal entry takes the external
             account of the first rule, in array order, whose conditions all
-            match ([account rules](export.md#account-rules)).
+            match ([account rules](https://github.com/fetchtax/fetchtax-core/blob/main/docs/export.md#account-rules)).
           items:
             $ref: "#/components/schemas/AccountRule"
         base_currency:
@@ -896,7 +896,7 @@ components:
         internal_account:
           type: string
           minLength: 1
-          description: One of the [journal's accounts](journal.md#accounts), such as `revenue` or `stripe_fees`.
+          description: One of the [journal's accounts](https://github.com/fetchtax/fetchtax-core/blob/main/docs/journal.md#accounts), such as `revenue` or `stripe_fees`.
           examples: [accounts_receivable, revenue, credit_notes, stripe_balance, stripe_fees]
         external_account:
           type: string
@@ -972,7 +972,7 @@ components:
           description: "`true` once the ZIP is complete."
         step:
           type: string
-          description: The step the job is at ([export-run](export.md#export-run)).
+          description: The step the job is at ([export-run](https://github.com/fetchtax/fetchtax-core/blob/main/docs/export.md#export-run)).
           enum:
             - sync
             - build_journal
