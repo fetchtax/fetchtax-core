@@ -7,7 +7,7 @@ or pull requests.
 
 Report them privately through GitHub instead: open the repository's
 **Security** tab and choose **Report a vulnerability**, or go directly to
-[the new advisory form](https://github.com/HeyPragmatic/fetchtax-core/security/advisories/new).
+[the new advisory form](https://github.com/fetchtax/fetchtax-core/security/advisories/new).
 
 Please include:
 

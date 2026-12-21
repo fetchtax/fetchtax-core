@@ -30,7 +30,7 @@ DATEV bookings that your tax advisor can import, with the invoices attached.
 **Try it in your browser.** One click starts the whole stack in a GitHub
 Codespace, with demo data so you don't need your own accounts:
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/HeyPragmatic/fetchtax-core?quickstart=1)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/fetchtax/fetchtax-core?quickstart=1)
 
 **Self-host the entire stack.** Run Supabase, the engine and the web console
 on your own machine or server with Docker and one command:

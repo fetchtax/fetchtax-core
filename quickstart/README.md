@@ -8,7 +8,7 @@ most of it downloading.
 
 ## Try it in your browser
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/HeyPragmatic/fetchtax-core?quickstart=1)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/fetchtax/fetchtax-core?quickstart=1)
 
 The button starts a GitHub Codespace: a cloud machine that runs this whole
 quickstart for you, with nothing to install. Choose **Create codespace**, wait
@@ -60,7 +60,7 @@ control. For a product with many users, write your own integration.
 (In a codespace this already happened; go on with step 2.)
 
 ```sh
-git clone https://github.com/HeyPragmatic/fetchtax-core.git
+git clone https://github.com/fetchtax/fetchtax-core.git
 cd fetchtax-core
 ./quickstart/install.sh
 ```
@@ -294,7 +294,7 @@ created. To update it:
 
 If you created the codespace from your own fork, update the fork first
 (**Sync fork** on its GitHub page), or pull from the original repository:
-`git pull https://github.com/HeyPragmatic/fetchtax-core.git main`.
+`git pull https://github.com/fetchtax/fetchtax-core.git main`.
 
 Stopping and starting a codespace runs `install.sh` again but doesn't pull
 new code. A new codespace starts with the latest version, but without the
