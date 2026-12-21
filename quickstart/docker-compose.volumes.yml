@@ -1,0 +1,20 @@
+# Keeps the database and the stored files in Docker volumes instead of
+# quickstart/supabase/volumes/. install.sh adds this file when
+# FETCHTAX_DOCKER_VOLUMES=true, which the dev container sets: in GitHub
+# Codespaces the repository lives on a mount where Postgres can't read the
+# files it wrote itself ("could not open file base/5/1259: Permission
+# denied"). Relative paths are relative to quickstart/supabase/.
+services:
+  db:
+    volumes:
+      - fetchtax-db-data:/var/lib/postgresql/data
+  storage:
+    volumes:
+      - fetchtax-storage:/var/lib/storage
+  imgproxy:
+    volumes:
+      - fetchtax-storage:/var/lib/storage
+
+volumes:
+  fetchtax-db-data:
+  fetchtax-storage:

@@ -1,0 +1,19 @@
+{
+  "name": "fetchtax quickstart",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 4, "memory": "8gb", "storage": "32gb" },
+  "containerEnv": { "FETCHTAX_DOCKER_VOLUMES": "true" },
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [3000, 8000],
+  "portsAttributes": {
+    "3000": { "label": "fetchtax console", "onAutoForward": "openBrowser" },
+    "8000": { "label": "Supabase Studio", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "customizations": {
+    "codespaces": { "openFiles": ["quickstart/README.md"] }
+  }
+}

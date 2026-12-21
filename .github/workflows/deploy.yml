@@ -1,0 +1,68 @@
+name: deploy
+
+# Deploys the engine to the Supabase project configured in a GitHub
+# environment (ground rules 7.1). Create one environment per target in the
+# repository settings with these values:
+#
+#   secrets   SUPABASE_DB_URL, SUPABASE_ACCESS_TOKEN (hosted only),
+#             ADAPTER_KEY_ENCRYPTION_KEY (hosted only: the pipeline sets it as
+#             an edge function secret through the Management API; self-hosted
+#             Supabase has no such API, so there it goes into the functions
+#             service's environment by hand, see docs/deploy.md),
+#             ADAPTER_STRIPE_LIVE_SECRET_KEY, ADAPTER_STRIPE_SANDBOX_SECRET_KEY
+#             (hosted only, the same way; optional: without one, the Stripe
+#             adapter refuses requests for accounts of that mode),
+#             ADAPTER_SHOPIFY_APP_PRIVATE_KEY (hosted only, the same way;
+#             optional: the Shopify public app's key, see docs/adapters/shopify.md)
+#   variables SUPABASE_PROJECT_REF (hosted only),
+#             ADAPTER_SHOPIFY_APP_CLIENT_ID, ADAPTER_SHOPIFY_APP_KEY_ID (optional,
+#             with the public app's key), and any engine setting to change
+#             from its default (docs/deploy.md, "Settings"), for example
+#             SYNC_TIME_BUDGET_MS
+#
+# See docs/deploy.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to deploy to
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Deploy
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          ADAPTER_KEY_ENCRYPTION_KEY: ${{ secrets.ADAPTER_KEY_ENCRYPTION_KEY }}
+          ADAPTER_STRIPE_LIVE_SECRET_KEY: ${{ secrets.ADAPTER_STRIPE_LIVE_SECRET_KEY }}
+          ADAPTER_STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.ADAPTER_STRIPE_SANDBOX_SECRET_KEY }}
+          ADAPTER_SHOPIFY_APP_CLIENT_ID: ${{ vars.ADAPTER_SHOPIFY_APP_CLIENT_ID }}
+          ADAPTER_SHOPIFY_APP_KEY_ID: ${{ vars.ADAPTER_SHOPIFY_APP_KEY_ID }}
+          ADAPTER_SHOPIFY_APP_PRIVATE_KEY: ${{ secrets.ADAPTER_SHOPIFY_APP_PRIVATE_KEY }}
+          ZIP_CHUNK_BYTES: ${{ vars.ZIP_CHUNK_BYTES }}
+          SYNC_TIME_BUDGET_MS: ${{ vars.SYNC_TIME_BUDGET_MS }}
+          JOURNAL_TIME_BUDGET_MS: ${{ vars.JOURNAL_TIME_BUDGET_MS }}
+          EXPORT_TIME_BUDGET_MS: ${{ vars.EXPORT_TIME_BUDGET_MS }}
+          ECB_BASE_URL: ${{ vars.ECB_BASE_URL }}
+          FRANKFURTER_BASE_URL: ${{ vars.FRANKFURTER_BASE_URL }}
+          STRIPE_PDF_URL_PREFIX: ${{ vars.STRIPE_PDF_URL_PREFIX }}
+          SHOPIFY_BULK_URL_PREFIX: ${{ vars.SHOPIFY_BULK_URL_PREFIX }}
+        run: ./scripts/deploy.sh

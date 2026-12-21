@@ -1,0 +1,101 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge function type check and unit tests
+        working-directory: supabase/functions
+        run: |
+          # The test-only step function imports _shared from where scripts/e2e.sh puts it.
+          cp -r ../../tests/functions/test-step test-step
+          deno check */index.ts _shared/*.ts _shared/*/*.ts
+          deno test --allow-env --allow-run --allow-read --allow-write _shared/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: OpenAPI spec is valid and its examples match its schemas
+        env:
+          REDOCLY_TELEMETRY: "off"
+        run: |
+          npx -y @redocly/cli@2.14.0 lint docs/openapi.yaml
+          npm ci --prefix tests/openapi --no-audit --no-fund
+          node --test tests/openapi/*.test.mjs
+      - name: Quickstart console type check and unit tests
+        working-directory: quickstart/console
+        run: |
+          deno check server.ts
+          deno test --allow-read
+
+  e2e:
+    # pgTAP, deploy pipeline and end-to-end tests against local Supabase;
+    # every call to the engine is checked against docs/openapi.yaml
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Local Supabase, deploy, test
+        run: ./scripts/e2e.sh --down
+
+  quickstart:
+    # The self-hosting quickstart: Supabase's Docker Compose stack, the
+    # engine and the console, then a first DATEV export through the console
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Quickstart, first export
+        run: ./scripts/quickstart-e2e.sh --down
+
+  codespace:
+    # The quickstart in its dev container, as GitHub Codespaces starts it:
+    # Docker inside the container, .devcontainer/start.sh on start
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Legacy iptables modules for Docker in the container
+        # The docker-in-docker feature uses iptables-legacy; Codespaces hosts
+        # load its kernel modules, the Actions runner doesn't by default.
+        run: sudo modprobe -a ip_tables iptable_nat iptable_filter
+      - name: Start the dev container (runs the quickstart)
+        run: npx -y @devcontainers/cli@0.93.0 up --workspace-folder .
+      - name: The console and the engine answer inside it
+        run: |
+          npx -y @devcontainers/cli@0.93.0 exec --workspace-folder . bash -c '
+            curl -sf http://localhost:3000/console/config &&
+            test "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/functions/v1/data-purge-expired)" = 401'
+      - name: Sign-up through the console works inside it
+        run: |
+          npx -y @devcontainers/cli@0.93.0 exec --workspace-folder . bash -c '
+            curl -sS --fail-with-body -X POST http://localhost:3000/auth/v1/signup \
+              -H "content-type: application/json" \
+              -d "{\"email\":\"codespace-$(date +%s)@example.test\",\"password\":\"correct-horse-battery\"}" | tee /dev/stderr | grep -q access_token'
+      - name: Dev container logs
+        if: failure()
+        run: |
+          id="$(docker ps -aq --filter label=devcontainer.local_folder="$PWD" | head -n1)"
+          [ -n "$id" ] || exit 0
+          docker exec "$id" sh -c 'tail -n 80 /tmp/dockerd.log; tail -n 80 /tmp/fetchtax-quickstart.log' || true
+          docker exec -w /workspaces/fetchtax-core/quickstart/supabase "$id" sh -c 'docker compose ps; docker compose logs --tail 60 auth db' || true

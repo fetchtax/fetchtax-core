@@ -1,0 +1,1064 @@
+openapi: 3.1.0
+info:
+  title: fetchtax engine
+  version: 1.0.0
+  summary: The HTTP interface an integration uses to drive the fetchtax engine.
+  description: |
+    The engine is a set of Supabase Edge Functions. Your application, the
+    **integration**, signs users in with Supabase Auth and calls the entry
+    points below. [integration.md](integration.md) explains the order of the
+    calls, resuming work and clean-up; this file describes each call's
+    request, response and errors.
+
+    Conventions that hold for every operation:
+
+    - Every call is `POST` with a JSON object as its body, and answers with one
+      JSON object.
+    - A failure answers with a non-2xx status and `{ "code", "message" }`. The
+      engine doesn't translate errors: a failed request to Supabase or a data
+      source passes on that request's code and message, for example a
+      database check's `FT...` code (ground rules 2.11). The codes named below
+      are the engine's own; the feature pages list the database's.
+    - No call takes longer than 60 seconds. When work remains, the answer says
+      so (`done: false` or `status: "more"`): call again, after
+      `retry_after_seconds` where the answer gives it.
+    - The user's access token must stay valid for 60 seconds after each call.
+    - The engine ignores body fields it doesn't know.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: https://{project_ref}.supabase.co/functions/v1
+    description: Hosted Supabase
+    variables:
+      project_ref:
+        default: your-project-ref
+        description: The Supabase project's reference id.
+  - url: "{origin}/functions/v1"
+    description: Self-hosted or local Supabase
+    variables:
+      origin:
+        default: http://localhost:3000
+        description: The Supabase API's origin. The quickstart serves it on port 3000, the Supabase CLI's local stack on 54321.
+tags:
+  - name: Connections
+    description: |
+      Store and remove a user's data source accounts. Called by your server
+      only, with the Supabase secret key, never by a user's browser
+      ([connections](connections.md), [adapters](adapters.md)).
+  - name: Export
+    description: Build a DATEV export of a period ([export](export.md)).
+  - name: Data
+    description: Delete a user's data ([ground rules, section 5](ground-rules.md#5-deleting-data)).
+security:
+  - userToken: []
+    publishableKey: []
+paths:
+  /source-connect:
+    post:
+      operationId: sourceConnect
+      tags: [Connections]
+      summary: Connect a data source
+      description: |
+        Stores an account at a data source for a user. `source` names the data
+        source, and decides what `settings` and `credentials` hold:
+
+        - `stripe`: a restricted key of the account itself, or an account
+          connected to the deployment's Stripe Connect platform
+          ([Stripe adapter](adapters/stripe.md)).
+        - `shopify`: a custom app the merchant created in their shop (with
+          its client id and secret), or the deployment's public app
+          ([Shopify adapter](adapters/shopify.md)). Public app connections
+          need the app's edge function secrets, or are refused with
+          `not_configured`.
+        - `paypal`: a REST app of the account that has Transaction Search
+          enabled ([PayPal adapter](adapters/paypal.md)).
+
+        Keys aren't checked here: a wrong one makes the first sync fail.
+      security:
+        - secretKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectRequest"
+            examples:
+              stripeRestrictedKey:
+                summary: Stripe, with a restricted key of the user's own account
+                value:
+                  source: stripe
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  credentials:
+                    api_key: rk_live_...
+              stripeConnectPlatform:
+                summary: Stripe, an account connected to your Stripe Connect platform
+                value:
+                  source: stripe
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  settings:
+                    account_id: acct_1AbCdEfGhIjKlMnO
+                    mode: live
+              shopifyCustomApp:
+                summary: Shopify, a custom app in the merchant's shop
+                value:
+                  source: shopify
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  settings:
+                    shop: my-shop
+                    app: custom
+                  credentials:
+                    client_id: 0a1b2c3d4e5f
+                    client_secret: shpss_...
+              shopifyPublicApp:
+                summary: Shopify, your deployment's public app, installed in the shop
+                value:
+                  source: shopify
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  settings:
+                    shop: my-shop
+                    app: public
+              paypalRestApp:
+                summary: PayPal, a REST app of the user's account
+                value:
+                  source: paypal
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  settings:
+                    mode: live
+                  credentials:
+                    client_id: AbCdEf0123456789
+                    client_secret: EfGh0123456789
+      responses:
+        "200":
+          $ref: "#/components/responses/ConnectionReplaced"
+        "201":
+          $ref: "#/components/responses/ConnectionCreated"
+        "400":
+          $ref: "#/components/responses/AdapterBadRequest"
+        "403":
+          $ref: "#/components/responses/AdapterForbidden"
+        "404":
+          $ref: "#/components/responses/AdapterConnectionNotFound"
+        "413":
+          $ref: "#/components/responses/AdapterTooLarge"
+        default:
+          $ref: "#/components/responses/AdapterError"
+  /source-disconnect:
+    post:
+      operationId: sourceDisconnect
+      tags: [Connections]
+      summary: Disconnect a data source
+      description: |
+        Deletes a connection with everything the engine synchronised or
+        derived from it: its files, its rows in every table, then the
+        connection itself. It works in batches: call again while `status` is
+        `"more"`, until it is `"complete"`. Once the connection is gone it
+        answers `404 connection_not_found`, also for a connection of another
+        user. It needs no data source: the connection id says which. Export ZIPs that already hold the connection's
+        data stay until they expire.
+      security:
+        - secretKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisconnectRequest"
+            examples:
+              disconnect:
+                value:
+                  owner_id: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10
+                  connection_id: 9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+      responses:
+        "200":
+          description: A batch was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisconnectResult"
+              examples:
+                more:
+                  summary: More to delete; call again
+                  value:
+                    connection_id: 9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+                    status: more
+                    files_deleted: 1000
+                    rows_deleted: 0
+                complete:
+                  summary: The connection is gone
+                  value:
+                    connection_id: 9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+                    status: complete
+                    files_deleted: 12
+                    rows_deleted: 4810
+        "400":
+          $ref: "#/components/responses/AdapterBadRequest"
+        "403":
+          $ref: "#/components/responses/AdapterForbidden"
+        "404":
+          $ref: "#/components/responses/AdapterConnectionNotFound"
+        "413":
+          $ref: "#/components/responses/AdapterTooLarge"
+        default:
+          $ref: "#/components/responses/AdapterError"
+  /export-create-job:
+    post:
+      operationId: exportCreateJob
+      tags: [Export]
+      summary: Create an export job
+      description: |
+        Creates a DATEV export job for a period and the given connections,
+        and returns it. Nothing runs yet: call `export-run` next. The
+        database checks the inputs; a value it refuses fails the call with
+        the check's error ([export, data lifetime and limits](export.md#data-lifetime-and-limits)).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportCreateJobRequest"
+            examples:
+              firstQuarter:
+                summary: January to March 2026 from one Stripe account
+                value:
+                  period_start: "2026-01-01T00:00:00Z"
+                  period_end: "2026-04-01T00:00:00Z"
+                  connection_ids: [9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f]
+                  datev:
+                    consultant_number: 1001
+                    client_number: 1
+                    gl_account_length: 4
+                    fiscal_year_start_month: 1
+                  account_rules:
+                    - internal_account: accounts_receivable
+                      external_account: "10000"
+                    - internal_account: revenue
+                      external_account: "8400"
+                      vat_rate: 19
+                      region_scope: domestic
+                    - internal_account: revenue
+                      external_account: "8336"
+                      region_scope: eu_other
+                      business_partner_vat_id_provided: true
+                      eu_treatment: reverse_charge
+                    - internal_account: stripe_balance
+                      external_account: "1360"
+                    - internal_account: stripe_fees
+                      external_account: "4970"
+      responses:
+        "200":
+          description: The new job, before any step has run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJob"
+              examples:
+                created:
+                  value:
+                    export_job_id: 5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e
+                    status: building
+                    done: false
+                    step: sync
+                    period_start: "2026-01-01T00:00:00+00:00"
+                    period_end: "2026-04-01T00:00:00+00:00"
+                    base_currency: EUR
+                    journal_run_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    zip_job_id: null
+                    archive_bucket: null
+                    archive_path: null
+                    files: []
+                    documents: 0
+                    created_at: "2026-04-02T09:15:00.123456+00:00"
+                    completed_at: null
+                    expires_at: "2026-04-03T09:15:00.123456+00:00"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+  /export-run:
+    post:
+      operationId: exportRun
+      tags: [Export]
+      summary: Run an export job
+      description: |
+        Syncs the data, builds the bookings and writes the ZIP, step by step,
+        for up to `EXPORT_TIME_BUDGET_MS` (default 25 seconds) per call. Call
+        it until it answers `done: true`, waiting `retry_after_seconds`
+        between calls. Every step is recorded, so a call continues where the
+        last one stopped, and repeating a call is safe.
+
+        When the job is complete, download the ZIP from Supabase Storage at
+        `archive_bucket`/`archive_path` with the user's access token. A
+        complete job answers the same again. A failure fails the call with
+        the error of the step; calling again repeats that step.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportRunRequest"
+            examples:
+              run:
+                value:
+                  export_job_id: 5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e
+      responses:
+        "200":
+          description: The job after this call's steps.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportRunResult"
+              examples:
+                waiting:
+                  summary: A sync waits for its data source; call again in 60 seconds
+                  value:
+                    export_job_id: 5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e
+                    status: building
+                    done: false
+                    step: sync
+                    period_start: "2026-01-01T00:00:00+00:00"
+                    period_end: "2026-04-01T00:00:00+00:00"
+                    base_currency: EUR
+                    journal_run_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    zip_job_id: null
+                    archive_bucket: null
+                    archive_path: null
+                    files: []
+                    documents: 0
+                    created_at: "2026-04-02T09:15:00.123456+00:00"
+                    completed_at: null
+                    expires_at: "2026-04-03T09:15:00.123456+00:00"
+                    retry_after_seconds: 60
+                complete:
+                  summary: The ZIP is ready
+                  value:
+                    export_job_id: 5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e
+                    status: complete
+                    done: true
+                    step: done
+                    period_start: "2026-01-01T00:00:00+00:00"
+                    period_end: "2026-04-01T00:00:00+00:00"
+                    base_currency: EUR
+                    journal_run_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    zip_job_id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    archive_bucket: zip-archives
+                    archive_path: 3f0b6a6e-2a51-4f0c-9d8e-5d1b8f3b9a10/2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e/datev_1001_1_202601_202603.zip
+                    files:
+                      - file_name: README.txt
+                        kind: readme
+                        period: null
+                        entry_count: null
+                        byte_size: 1240
+                        stored: true
+                      - file_name: EXTF_Buchungsstapel_202601.csv
+                        kind: extf
+                        period: "202601"
+                        entry_count: 412
+                        byte_size: 98211
+                        stored: true
+                      - file_name: documents_1001_1_001.zip
+                        kind: dxso
+                        period: null
+                        entry_count: 37
+                        byte_size: 2311904
+                        stored: true
+                    documents: 37
+                    created_at: "2026-04-02T09:15:00.123456+00:00"
+                    completed_at: "2026-04-02T09:16:41.654321+00:00"
+                    expires_at: "2026-04-16T09:16:41.654321+00:00"
+                    retry_after_seconds: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found`: the export's ZIP job doesn't exist or has expired."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            `source_changed` or `source_missing`: a file the ZIP is built from
+            changed or disappeared during the build; `job_state`: the ZIP job
+            is in a state that doesn't allow the step.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "`archive_too_large`: the ZIP would be larger than the `zip-archives` bucket allows."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |
+            A data source, Supabase Storage or the database failed: the code
+            and message are that request's own, for example Stripe's or
+            PayPal's error code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /data-purge-expired:
+    post:
+      operationId: dataPurgeExpired
+      tags: [Data]
+      summary: Purge the user's expired data
+      description: |
+        Deletes everything of the user's that is past its expiry date, such
+        as old export ZIPs: files first, then rows. Idempotent; call it on a
+        schedule of your own and whenever you need to be sure that no
+        expired data is left. Call again while `status` is `"more"`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+            examples:
+              empty:
+                value: {}
+      responses:
+        "200":
+          $ref: "#/components/responses/DeletionDone"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+  /data-delete-all:
+    post:
+      operationId: dataDeleteAll
+      tags: [Data]
+      summary: Delete all of the user's data
+      description: |
+        Deletes all of the user's files and rows, in every category. Call
+        again while `status` is `"more"`, then delete the user from Supabase
+        Auth with the secret key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+            examples:
+              empty:
+                value: {}
+      responses:
+        "200":
+          $ref: "#/components/responses/DeletionDone"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    userToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        The user's access token from Supabase Auth, in `Authorization: Bearer
+        <token>`. The engine makes all its Supabase requests with it, so it
+        only ever sees and changes this user's data.
+    publishableKey:
+      type: apiKey
+      in: header
+      name: apikey
+      description: The Supabase project's publishable key (`sb_publishable_...`).
+    secretKey:
+      type: apiKey
+      in: header
+      name: apikey
+      description: |
+        The Supabase project's secret key (`sb_secret_...`). Only
+        `source-connect` and `source-disconnect` accept it, and only your
+        server may hold it.
+  responses:
+    ConnectionCreated:
+      description: A new connection was stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConnectResult"
+          examples:
+            created:
+              value:
+                connection_id: 9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+    ConnectionReplaced:
+      description: The connection named by `connection_id` got the new settings and credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConnectResult"
+          examples:
+            replaced:
+              value:
+                connection_id: 9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+    AdapterBadRequest:
+      description: |
+        `bad_request`: the body isn't a JSON object, `source` isn't one of
+        the engine's data sources, an id isn't a uuid, or the settings or
+        credentials aren't what the data source's adapter needs.
+        `store_failed`: the database refused the connection.
+      headers:
+        x-adapter-error:
+          $ref: "#/components/headers/AdapterErrorCode"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            badRequest:
+              value:
+                code: bad_request
+                message: settings.mode must be live or sandbox
+    AdapterForbidden:
+      description: "`forbidden`: the call wasn't made with the Supabase secret key."
+      headers:
+        x-adapter-error:
+          $ref: "#/components/headers/AdapterErrorCode"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              value:
+                code: forbidden
+                message: connect needs the Supabase secret key in the apikey header
+    AdapterConnectionNotFound:
+      description: |
+        `connection_not_found`: the owner has no connection with this id
+        (for `source-connect`, none at this data source).
+      headers:
+        x-adapter-error:
+          $ref: "#/components/headers/AdapterErrorCode"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AdapterTooLarge:
+      description: "`too_large`: the body is larger than 1 MiB."
+      headers:
+        x-adapter-error:
+          $ref: "#/components/headers/AdapterErrorCode"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AdapterError:
+      description: |
+        Any other failure, for example `method_not_allowed` (405),
+        `not_configured` (a public app connection without the app's
+        secrets), `misconfigured` or `internal_error` (500), or
+        `supabase_error` (502).
+      headers:
+        x-adapter-error:
+          $ref: "#/components/headers/AdapterErrorCode"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BadRequest:
+      description: |
+        `bad_request`: the body isn't a JSON object or lacks a required
+        input. A value the database refuses answers with the database's
+        code, for example `23514` for a failed check or an `FT...` code.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missingInput:
+              value:
+                code: bad_request
+                message: export_job_id must be a non-empty string
+    Unauthorized:
+      description: "`unauthorized`: the `Authorization` or `apikey` header is missing, or Supabase refused the access token."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missingToken:
+              value:
+                code: unauthorized
+                message: the Authorization (user access token) and apikey headers are required
+    Error:
+      description: |
+        Any other failure, with the failed request's own status, code and
+        message, for example `method_not_allowed` (405), `misconfigured` or
+        `internal_error` (500), or the database's or Storage's error (502).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    DeletionDone:
+      description: A batch was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/DeletionResult"
+          examples:
+            more:
+              summary: A batch limit was reached; call again
+              value:
+                status: more
+                files_deleted: 1000
+                rows_deleted: 0
+            complete:
+              value:
+                status: complete
+                files_deleted: 3
+                rows_deleted: 212
+  headers:
+    AdapterErrorCode:
+      description: The same code as the body's `code`, so a proxy can tell a refusal of `source-connect` or `source-disconnect` apart.
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      description: A failed call.
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            The engine's code (such as `bad_request`), or the failed request's
+            own: a database error code (`FT...`, `23514`), a Storage error or
+            a data source's error code.
+          examples: [bad_request, unauthorized, FT147, "23514"]
+        message:
+          type: string
+          description: What failed, in English. Never contains a token or the user's data.
+    Uuid:
+      type: string
+      format: uuid
+    Mode:
+      type: string
+      enum: [live, sandbox]
+    OwnerAndConnection:
+      type: object
+      required: [owner_id]
+      properties:
+        owner_id:
+          $ref: "#/components/schemas/Uuid"
+          description: The user the connection belongs to. Your application vouches that this user may use the account.
+        connection_id:
+          $ref: "#/components/schemas/Uuid"
+          description: Optional. Replace this existing connection's settings and credentials instead of creating one.
+    ClientCredentials:
+      type: object
+      required: [client_id, client_secret]
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+        client_secret:
+          type: string
+          minLength: 1
+    ConnectRequest:
+      description: The account to store, of the data source that `source` names.
+      oneOf:
+        - $ref: "#/components/schemas/StripeConnectRequest"
+        - $ref: "#/components/schemas/ShopifyConnectRequest"
+        - $ref: "#/components/schemas/PaypalConnectRequest"
+      discriminator:
+        propertyName: source
+        mapping:
+          stripe: "#/components/schemas/StripeConnectRequest"
+          shopify: "#/components/schemas/ShopifyConnectRequest"
+          paypal: "#/components/schemas/PaypalConnectRequest"
+    StripeConnectRequest:
+      description: A restricted key of the account (a user key), or an account connected to your Stripe Connect platform (a platform key). With both, the restricted key wins.
+      allOf:
+        - $ref: "#/components/schemas/OwnerAndConnection"
+        - type: object
+          required: [source]
+          properties:
+            source:
+              const: stripe
+        - anyOf:
+            - title: Restricted key
+              type: object
+              required: [credentials]
+              properties:
+                credentials:
+                  type: object
+                  required: [api_key]
+                  properties:
+                    api_key:
+                      type: string
+                      pattern: "^rk_(live|test)_"
+                      description: |
+                        A restricted key (`rk_live_` or `rk_test_` followed by 8 to
+                        512 letters and digits) with read permissions. Secret keys
+                        (`sk_`) are refused.
+            - title: Connect platform account
+              type: object
+              required: [settings]
+              properties:
+                settings:
+                  type: object
+                  required: [account_id, mode]
+                  properties:
+                    account_id:
+                      type: string
+                      pattern: "^acct_[A-Za-z0-9_]{1,64}$"
+                    mode:
+                      $ref: "#/components/schemas/Mode"
+                      description: Which of the deployment's platform keys signs the requests.
+    ShopifyConnectRequest:
+      allOf:
+        - $ref: "#/components/schemas/OwnerAndConnection"
+        - type: object
+          required: [source]
+          properties:
+            source:
+              const: shopify
+        - type: object
+          required: [settings]
+          properties:
+            settings:
+              type: object
+              required: [shop, app]
+              properties:
+                shop:
+                  type: string
+                  pattern: "^\\s*[A-Za-z0-9][A-Za-z0-9-]{0,62}\\s*$"
+                  description: The shop's `myshopify.com` subdomain, for example `my-shop`, stored in lower case.
+                app:
+                  type: string
+                  enum: [custom, public]
+        - anyOf:
+            - title: Custom app
+              type: object
+              required: [settings, credentials]
+              properties:
+                settings:
+                  type: object
+                  properties:
+                    app:
+                      const: custom
+                credentials:
+                  $ref: "#/components/schemas/ClientCredentials"
+            - title: Public app
+              type: object
+              description: The deployment's public app; credentials are ignored.
+              properties:
+                settings:
+                  type: object
+                  properties:
+                    app:
+                      const: public
+    PaypalConnectRequest:
+      allOf:
+        - $ref: "#/components/schemas/OwnerAndConnection"
+        - type: object
+          required: [source]
+          properties:
+            source:
+              const: paypal
+        - type: object
+          required: [settings, credentials]
+          properties:
+            settings:
+              type: object
+              required: [mode]
+              properties:
+                mode:
+                  $ref: "#/components/schemas/Mode"
+                  description: "`live` uses `api-m.paypal.com`, `sandbox` uses `api-m.sandbox.paypal.com`."
+            credentials:
+              $ref: "#/components/schemas/ClientCredentials"
+              description: The REST app's client id and secret.
+    ConnectResult:
+      type: object
+      required: [connection_id]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/Uuid"
+          description: Pass it to `export-create-job` in `connection_ids`.
+    DisconnectRequest:
+      type: object
+      required: [owner_id, connection_id]
+      properties:
+        owner_id:
+          $ref: "#/components/schemas/Uuid"
+        connection_id:
+          $ref: "#/components/schemas/Uuid"
+    DisconnectResult:
+      type: object
+      required: [connection_id, status, files_deleted, rows_deleted]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/Uuid"
+        status:
+          $ref: "#/components/schemas/BatchStatus"
+        files_deleted:
+          type: integer
+          minimum: 0
+        rows_deleted:
+          type: integer
+          minimum: 0
+    BatchStatus:
+      type: string
+      enum: [complete, more]
+      description: "`more`: a batch limit was reached, call again."
+    EmptyRequest:
+      type: object
+      description: No inputs; send `{}`.
+    DeletionResult:
+      type: object
+      required: [status, files_deleted, rows_deleted]
+      properties:
+        status:
+          $ref: "#/components/schemas/BatchStatus"
+        files_deleted:
+          type: integer
+          minimum: 0
+        rows_deleted:
+          type: integer
+          minimum: 0
+    ExportCreateJobRequest:
+      type: object
+      required: [period_start, period_end, connection_ids, datev, account_rules]
+      properties:
+        period_start:
+          type: string
+          format: date-time
+          description: Start of the first month, midnight UTC.
+        period_end:
+          type: string
+          format: date-time
+          description: Start of the month after the last, midnight UTC. At most 12 months after `period_start`.
+        connection_ids:
+          type: array
+          description: The connections to export.
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Uuid"
+        datev:
+          $ref: "#/components/schemas/DatevSettings"
+        account_rules:
+          type: array
+          description: |
+            Each side (debit, credit) of each journal entry takes the external
+            account of the first rule, in array order, whose conditions all
+            match ([account rules](export.md#account-rules)).
+          items:
+            $ref: "#/components/schemas/AccountRule"
+        base_currency:
+          type: string
+          pattern: "^[A-Za-z]{3}$"
+          default: EUR
+          description: The ISO 4217 currency the bookings are in; stored in upper case.
+    DatevSettings:
+      type: object
+      required: [consultant_number, client_number, gl_account_length, fiscal_year_start_month]
+      properties:
+        consultant_number:
+          type: integer
+          minimum: 1001
+          maximum: 9999999
+          description: Beraternummer.
+        client_number:
+          type: integer
+          minimum: 1
+          maximum: 99999
+          description: Mandantennummer.
+        gl_account_length:
+          type: integer
+          minimum: 4
+          maximum: 8
+          description: Sachkontenlänge.
+        fiscal_year_start_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: First month of the fiscal year.
+    AccountRule:
+      type: object
+      required: [internal_account, external_account]
+      properties:
+        internal_account:
+          type: string
+          minLength: 1
+          description: One of the [journal's accounts](journal.md#accounts), such as `revenue` or `stripe_fees`.
+          examples: [accounts_receivable, revenue, credit_notes, stripe_balance, stripe_fees]
+        external_account:
+          type: string
+          pattern: "^[0-9]+$"
+          description: The DATEV account number.
+        vat_rate:
+          type: number
+          description: Matches the entry's VAT rate in percent; never an entry without one.
+        region_scope:
+          type: string
+          enum: [domestic, eu_other, third_country, countries]
+          description: |
+            The business partner's country: `domestic` (DE), `eu_other`
+            (another EU member state on the entry's day), `third_country`, or
+            `countries` (with `country_codes`). Never matches an entry without one.
+        country_codes:
+          type: array
+          description: ISO 3166-1 alpha-2 codes; required with `region_scope` `countries`.
+          items:
+            type: string
+            pattern: "^[A-Za-z]{2}$"
+        business_partner_vat_id_provided:
+          type: boolean
+          description: Whether the entry has a VAT id (`false` also matches entries without a business partner).
+        external_tax_code:
+          type: string
+          description: The BU-Schlüssel carried into the booking line.
+        eu_treatment:
+          type: string
+          enum: [reverse_charge, oss]
+          description: Carried into fields 40 and 41 of the booking line. `oss` only matches entries with a positive VAT rate.
+        valid_from:
+          type: string
+          format: date
+          description: First UTC day the rule applies, inclusive.
+        valid_to:
+          type: string
+          format: date
+          description: Day the rule stops applying, exclusive.
+    ExportRunRequest:
+      type: object
+      required: [export_job_id]
+      properties:
+        export_job_id:
+          $ref: "#/components/schemas/Uuid"
+    ExportJob:
+      type: object
+      required:
+        - export_job_id
+        - status
+        - done
+        - step
+        - period_start
+        - period_end
+        - base_currency
+        - journal_run_id
+        - zip_job_id
+        - archive_bucket
+        - archive_path
+        - files
+        - documents
+        - created_at
+        - completed_at
+        - expires_at
+      properties:
+        export_job_id:
+          $ref: "#/components/schemas/Uuid"
+        status:
+          type: string
+          enum: [building, complete]
+        done:
+          type: boolean
+          description: "`true` once the ZIP is complete."
+        step:
+          type: string
+          description: The step the job is at ([export-run](export.md#export-run)).
+          enum:
+            - sync
+            - build_journal
+            - exchange_rates
+            - map_accounts
+            - plan_files
+            - plan_documents
+            - write_file
+            - write_package_xml
+            - package_zip_create
+            - package_zip_build
+            - zip_create
+            - zip_build
+            - done
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+        base_currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        journal_run_id:
+          $ref: "#/components/schemas/Uuid"
+        zip_job_id:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        archive_bucket:
+          type: [string, "null"]
+          description: The Storage bucket of the finished ZIP; `null` until the job is complete.
+        archive_path:
+          type: [string, "null"]
+          description: The ZIP's path in `archive_bucket`, starting with the user's id; `null` until the job is complete.
+        files:
+          type: array
+          description: The files the ZIP holds, once planned.
+          items:
+            $ref: "#/components/schemas/ExportFile"
+        documents:
+          type: integer
+          minimum: 0
+          description: How many invoice PDFs the document packages hold.
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: When the job and its ZIP expire (1 day after creation; 14 days once complete).
+    ExportRunResult:
+      allOf:
+        - $ref: "#/components/schemas/ExportJob"
+        - type: object
+          required: [retry_after_seconds]
+          properties:
+            retry_after_seconds:
+              type: integer
+              minimum: 0
+              description: Wait this long before the next call. 0 unless a sync waits for its data source.
+    ExportFile:
+      type: object
+      required: [file_name, kind, period, entry_count, byte_size, stored]
+      properties:
+        file_name:
+          type: string
+          examples: [EXTF_Buchungsstapel_202601.csv]
+        kind:
+          type: string
+          enum: [readme, extf, prap, dxso]
+          description: "`extf`: a month's booking file; `prap`: deferred revenue; `dxso`: a document package; `readme`: README.txt."
+        period:
+          type: [string, "null"]
+          pattern: "^[0-9]{6}$"
+          description: "`YYYYMM` of a booking file; `null` for other kinds."
+        entry_count:
+          type: [integer, "null"]
+          minimum: 0
+          description: Booking lines of an `extf` or `prap` file, documents of a `dxso` package.
+        byte_size:
+          type: [integer, "null"]
+          minimum: 0
+          description: "`null` until the file is stored."
+        stored:
+          type: boolean

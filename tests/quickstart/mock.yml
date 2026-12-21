@@ -1,0 +1,27 @@
+# Test-only override for the quickstart (scripts/quickstart-e2e.sh): the data
+# sources and exchange rates point at the mock from tests/mock, so the test
+# reaches no real Stripe, Shopify or PayPal account (ground rules 8.4).
+# Relative paths are relative to quickstart/supabase/.
+services:
+  fetchtax-e2e-mock:
+    container_name: fetchtax-e2e-mock
+    image: node:22-alpine
+    command: ["node", "/mock/server.mjs"]
+    volumes:
+      - ../../tests/mock:/mock:ro
+  functions:
+    depends_on:
+      fetchtax-e2e-mock:
+        condition: service_started
+    environment:
+      ADAPTER_PAYPAL_BASE_URL: http://fetchtax-e2e-mock:8080/paypal
+      ADAPTER_SHOPIFY_BASE_URL: http://fetchtax-e2e-mock:8080/shopify
+      ADAPTER_STRIPE_BASE_URL: http://fetchtax-e2e-mock:8080/stripe
+      ECB_BASE_URL: http://fetchtax-e2e-mock:8080/ecb
+      FRANKFURTER_BASE_URL: http://fetchtax-e2e-mock:8080/frankfurter
+      STRIPE_PDF_URL_PREFIX: http://fetchtax-e2e-mock:8080/stripe/pdf/
+      SHOPIFY_BULK_URL_PREFIX: http://fetchtax-e2e-mock:8080/shopify/files/
+  fetchtax-console:
+    environment:
+      # The console's "Use demo data" reads the mock's demo keys file.
+      CONSOLE_DEMO_KEYS_URL: http://fetchtax-e2e-mock:8080/demo/keys.json

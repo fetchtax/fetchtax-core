@@ -1,0 +1,76 @@
+# fetchtax-core on self-hosted Supabase: an override for Supabase's official
+# Docker Compose setup, which quickstart/install.sh downloads into
+# quickstart/supabase/ and adds this file to (COMPOSE_FILE in its .env).
+#
+# Relative paths are relative to quickstart/supabase/, the compose project
+# directory.
+
+services:
+  # Applies the engine's migrations and copies its edge functions into the
+  # edge runtime's functions directory with the repository's own pipeline
+  # (scripts/deploy.sh), then exits. Runs on every `docker compose up`, so
+  # updating is `git pull` and `./quickstart/install.sh` again.
+  fetchtax-deploy:
+    container_name: fetchtax-deploy
+    image: node:22-bookworm-slim
+    restart: "no"
+    working_dir: /repo
+    volumes:
+      - ../..:/repo:z
+      - ./volumes/functions:/functions:z
+      - fetchtax-npm-cache:/root/.npm
+    environment:
+      SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      SUPABASE_FUNCTIONS_DIR: /functions
+    command: ["bash", "scripts/deploy.sh"]
+    depends_on:
+      # Auth and Storage create their schemas when they start; the
+      # migrations reference auth.users and storage.buckets.
+      auth:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  functions:
+    depends_on:
+      fetchtax-deploy:
+        condition: service_completed_successfully
+    environment:
+      # Encrypts the users' data-source keys (ground rules 2.14). install.sh
+      # generates it once; if it is lost or changed, every connection must
+      # be stored again.
+      ADAPTER_KEY_ENCRYPTION_KEY: ${ADAPTER_KEY_ENCRYPTION_KEY}
+
+  storage:
+    environment:
+      # The engine's ZIP archives can be up to 3.5 GiB (docs/zip-engine.md).
+      FILE_SIZE_LIMIT: 3758096384
+
+  # The quickstart's web UI and the one server-side piece an integration
+  # needs: the Supabase secret key for source-connect and source-disconnect,
+  # which never reaches the browser.
+  fetchtax-console:
+    container_name: fetchtax-console
+    build: ../console
+    restart: unless-stopped
+    ports:
+      - ${FETCHTAX_CONSOLE_PORT:-3000}:3000
+    environment:
+      SUPABASE_URL: http://api-gw:8000
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+      CONSOLE_SOURCES: ${FETCHTAX_CONSOLE_SOURCES:-paypal,shopify,stripe}
+      # "Use demo data": read-only keys of sandbox accounts with made-up
+      # data, read when someone asks for them (quickstart/README.md#demo-data).
+      # The default is the fetchtax project's gist; its raw URL without a
+      # revision always serves the latest version, so keys rotate there.
+      # Set FETCHTAX_DEMO_KEYS_URL= (empty) in .env to turn it off.
+      CONSOLE_DEMO_KEYS_URL: ${FETCHTAX_DEMO_KEYS_URL-https://gist.githubusercontent.com/nahne/b628eb8e2b05c923ed90a095bb80000d/raw/demo-keys.json}
+    depends_on:
+      api-gw:
+        condition: service_healthy
+      functions:
+        condition: service_started
+
+volumes:
+  fetchtax-npm-cache:

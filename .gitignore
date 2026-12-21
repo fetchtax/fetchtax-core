@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+*.tmp
+.DS_Store
+node_modules/
+dist/
+quickstart/supabase/
+supabase/functions/test-step/

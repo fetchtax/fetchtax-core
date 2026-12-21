@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fetchtax Open Source Edition</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <img src="/logo.svg" alt="fetchtax" width="132" height="28">
+      <span class="edition">Open Source Edition</span>
+    </a>
+    <div id="who" hidden>
+      <span id="who-email"></span>
+      <button type="button" class="secondary small" id="sign-out">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="auth" hidden>
+      <div class="hero">
+        <p class="eyebrow">Console</p>
+        <h1>Open source <span>accounting connections</span></h1>
+        <p class="lead">Connect Stripe, Shopify or PayPal, map your accounts and export DATEV files, all from your own Supabase.</p>
+      </div>
+      <section class="auth-card">
+        <h2>Sign in</h2>
+        <p class="muted">Your account lives in your own Supabase. New here? Enter an email and a password and choose <em>Create account</em>.</p>
+        <form id="auth-form">
+          <label>Email <input type="email" name="email" required autocomplete="username"></label>
+          <label>Password <input type="password" name="password" required minlength="8" autocomplete="current-password"></label>
+          <div class="row">
+            <button type="submit" name="mode" value="signin">Sign in</button>
+            <button type="submit" name="mode" value="signup" class="secondary">Create account</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div id="app" hidden>
+      <div class="hero compact">
+        <p class="eyebrow">Console</p>
+        <h1>Your data in DATEV, <span>in three steps.</span></h1>
+      </div>
+      <nav>
+        <a href="#connections" data-step="connections"><b>1</b> Data sources</a>
+        <a href="#mapping" data-step="mapping"><b>2</b> DATEV settings and accounts</a>
+        <a href="#export" data-step="export"><b>3</b> Export</a>
+      </nav>
+
+      <section id="connections" class="step">
+        <p class="eyebrow">Step 1</p>
+        <h2>Connect your data sources</h2>
+        <p class="muted">Keys are encrypted in your Supabase and only read by the engine's edge functions. Use read-only keys.</p>
+        <table id="connection-list" class="list"><tbody></tbody></table>
+        <p id="no-connections" class="muted">No data sources yet.</p>
+
+        <div id="demo" class="demo" hidden>
+          <p><strong>Just trying it out?</strong> Connect demo accounts instead of your own: Stripe, Shopify and PayPal sandboxes with made-up orders, read-only. The SKR03 defaults and example DATEV numbers are already filled in, so you can go straight to step 3.</p>
+          <button type="button" id="use-demo" class="on-dark">Use demo data</button>
+        </div>
+
+        <details id="add-paypal" data-source="paypal" class="add">
+          <summary>Add PayPal</summary>
+          <p class="muted">A REST app of your PayPal business account with <em>Transaction search</em> enabled (developer.paypal.com, Apps &amp; Credentials).</p>
+          <form>
+            <label>Mode <select name="settings.mode"><option value="live">Live</option><option value="sandbox">Sandbox</option></select></label>
+            <label>Client ID <input name="credentials.client_id" required></label>
+            <label>Secret <input name="credentials.client_secret" type="password" required></label>
+            <button type="submit">Connect PayPal</button>
+          </form>
+        </details>
+
+        <details id="add-shopify" data-source="shopify" class="add">
+          <summary>Add Shopify</summary>
+          <p class="muted">An app you created for your own shop in the Shopify Dev Dashboard, with the scopes <code>read_orders</code>, <code>read_all_orders</code> and <code>read_shopify_payments_payouts</code>, installed in the shop.</p>
+          <form>
+            <label>Shop <span class="inline"><input name="settings.shop" required pattern="[A-Za-z0-9][A-Za-z0-9\-]*" placeholder="my-shop">.myshopify.com</span></label>
+            <label>Client ID <input name="credentials.client_id" required></label>
+            <label>Client secret <input name="credentials.client_secret" type="password" required></label>
+            <button type="submit">Connect Shopify</button>
+          </form>
+        </details>
+
+        <details id="add-stripe" data-source="stripe" class="add">
+          <summary>Add Stripe</summary>
+          <p class="muted">A restricted key of your Stripe account (Dashboard, Developers, API keys, Create restricted key) with read access to invoices, credit notes, invoice payments, balance transactions and tax rates, and no write access. Use an <code>rk_test_</code> key of a sandbox to try it out.</p>
+          <form>
+            <label>Restricted key <input name="credentials.api_key" type="password" required pattern="rk_(live|test)_.+" placeholder="rk_live_..."></label>
+            <button type="submit">Connect Stripe</button>
+          </form>
+        </details>
+      </section>
+
+      <section id="mapping" class="step">
+        <p class="eyebrow">Step 2</p>
+        <h2>DATEV settings and account mapping</h2>
+        <p class="muted">Saved in this browser. Ask your tax advisor for the numbers and the accounts.</p>
+        <form id="datev-form" class="grid">
+          <label>Beraternummer <input name="consultant_number" type="number" min="1001" max="9999999" value="1234567" required></label>
+          <label>Mandantennummer <input name="client_number" type="number" min="1" max="99999" value="12345" required></label>
+          <label>Sachkontenlänge <input name="gl_account_length" type="number" min="4" max="8" value="4" required></label>
+          <label>First month of the fiscal year <input name="fiscal_year_start_month" type="number" min="1" max="12" value="1" required></label>
+        </form>
+
+        <h3>Account rules</h3>
+        <p class="muted">Each side of a booking takes the external account of the <em>first</em> rule that matches. Empty conditions match anything. See <a href="https://github.com/HeyPragmatic/fetchtax-core/blob/main/docs/export.md#account-rules" target="_blank" rel="noopener">account rules</a>. The rules start as defaults for SKR03. They are not tax advice: review them with your tax advisor before you import into DATEV.</p>
+        <div class="row">
+          <button type="button" id="add-rule" class="secondary">Add rule</button>
+          <button type="button" id="export-rules" class="secondary">Download as JSON</button>
+          <label class="file secondary">Import JSON <input type="file" id="import-rules" accept="application/json"></label>
+        </div>
+        <div class="scroll">
+          <table id="rules" class="rules">
+            <thead>
+              <tr><th></th><th>Internal account</th><th>DATEV account</th><th>VAT %</th><th>Region</th><th>Countries</th><th>VAT id</th><th>BU</th><th>EU treatment</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p id="rules-note" class="muted"></p>
+      </section>
+
+      <section id="export" class="step">
+        <p class="eyebrow">Step 3</p>
+        <h2>Export to DATEV</h2>
+        <form id="export-form" class="grid">
+          <label>From month <input type="month" name="from" required></label>
+          <label>To month (inclusive) <input type="month" name="to" required></label>
+          <fieldset>
+            <legend>Data sources</legend>
+            <div id="export-connections"></div>
+          </fieldset>
+          <div class="row wide"><button type="submit" id="start-export">Start export</button></div>
+        </form>
+        <div id="progress" hidden>
+          <div class="bar"><div></div></div>
+          <p id="progress-text"></p>
+        </div>
+        <h3>Exports</h3>
+        <table id="jobs" class="list"><tbody></tbody></table>
+        <p id="no-jobs" class="muted">No exports yet. A finished export can be downloaded for 14 days.</p>
+      </section>
+
+      <section class="danger">
+        <details>
+          <summary>Delete my account</summary>
+          <p>Deletes every connection, all synchronised data and exports, and your account.</p>
+          <button type="button" id="delete-account" class="danger">Delete everything</button>
+        </details>
+      </section>
+    </div>
+
+    <div id="toast" role="status" hidden></div>
+  </main>
+
+  <!-- Legal notices required by the AGPL (sections 5(d) and 13). If you run a
+       modified version, keep this footer and point "Source code" at your own
+       modified source. -->
+  <footer>
+    <img src="/favicon.svg" alt="" width="14" height="24">
+    <span>fetchtax Open Source Edition</span>
+    <span>Free software under the <a href="https://github.com/HeyPragmatic/fetchtax-core/blob/main/LICENSE" target="_blank" rel="noopener license">GNU Affero General Public License v3.0</a>, provided without any warranty.</span>
+    <a href="https://github.com/HeyPragmatic/fetchtax-core" target="_blank" rel="noopener">Source code</a>
+  </footer>
+
+  <template id="rule-row">
+    <tr>
+      <td class="handle"><button type="button" class="link up" title="Move up">▲</button><button type="button" class="link down" title="Move down">▼</button></td>
+      <td><select name="internal_account"></select></td>
+      <td><input name="external_account" required inputmode="numeric" pattern="[0-9]+" size="7"></td>
+      <td><input name="vat_rate" type="number" step="0.01" min="0" max="100" size="4"></td>
+      <td><select name="region_scope"><option value=""></option><option value="domestic">Germany</option><option value="eu_other">Other EU</option><option value="third_country">Non-EU</option><option value="countries">Countries</option></select></td>
+      <td><input name="country_codes" size="8"></td>
+      <td><select name="business_partner_vat_id_provided"><option value=""></option><option value="true">Yes</option><option value="false">No</option></select></td>
+      <td><input name="external_tax_code" size="3" pattern="[0-9]{1,4}"></td>
+      <td><select name="eu_treatment"><option value=""></option><option value="reverse_charge">Reverse charge</option><option value="oss">OSS</option></select></td>
+      <td><button type="button" class="link remove" title="Remove">✕</button></td>
+    </tr>
+  </template>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
