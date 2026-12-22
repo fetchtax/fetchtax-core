@@ -9,8 +9,7 @@ a "should": deviate from that only with a reason written in the pull request.
 1. fetchtax-core is a headless engine: one Supabase project (database,
    Storage and edge functions) and no other server, runtime or workflow tool.
 2. It works without the share.fetch.tax frontend. Any application or test
-   harness, "the integration", drives it over HTTP, through the interface in
-   rules 6.8 to 6.10.
+   harness, "the integration", drives it over HTTP (section 6).
 3. The engine only knows "the current user". The integration decides what a
    user is: a person, a workspace, a client or anything else.
 4. The repository is the source of truth. Every Supabase object (tables,
@@ -58,8 +57,8 @@ a "should": deviate from that only with a reason written in the pull request.
 8. A function holds at most one data source response or one stored file piece
    in memory at a time, and streams bodies where it can.
 9. Logs never contain access or refresh tokens, API keys, passwords,
-   credentials of connected services, signed download links or the content of
-   a user's data. Ids, counts, sizes and error messages may be logged.
+   credentials of connected services or the content of a user's data. Ids,
+   counts, sizes and error messages may be logged.
 10. The Supabase URL and keys come from the platform's environment
     (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`). Every other setting, such
     as a time budget or a data source's base URL, is an edge function secret
@@ -257,12 +256,8 @@ The integration is responsible for:
    seconds after the call starts.
 3. **Resuming work:** calling a function again while it reports that work
    remains, waiting as long as it asks.
-4. **Downloading results:** asking the engine, with the user's access token,
-   for a link to a finished export's ZIP, and downloading the ZIP from it.
-   The integration doesn't need to know which bucket or path the engine
-   stores the ZIP at. The link is signed by Supabase Storage, works without
-   an access token, and expires, at the latest when the export does (rule
-   4.1). The integration asks for a new one when it needs it.
+4. **Downloading results:** reading a finished export's ZIP from Storage
+   with the user's access token. The engine offers no download link.
 5. **Clean-up:** calling `data-purge-expired` whenever it needs to guarantee
    that no expired data remains, for example on a schedule of its own.
 6. **Deleting a user:** calling `data-delete-all`, then deleting the user
@@ -272,24 +267,14 @@ The integration is responsible for:
    account a user may use, and storing the connection through
    `source-connect` (rules 2.14 and 3.10).
 
-### The interface
+### Breaking changes
 
-8. The integration uses only two things: the engine's entry points, as
-   [openapi.yaml](openapi.yaml) describes them, and Supabase Auth. It doesn't
-   call the Data API or the Storage API and doesn't connect to Postgres. The
-   one thing it fetches from Storage is a link that an entry point returned
-   (rule 6.4), which it uses as it is.
-9. Whatever an integration needs has an entry point. Entry points don't
-   return buckets, paths or table names. The request log
-   ([request-log.md](request-log.md)) is for the operator to debug with, for
-   example in Supabase Studio, and not part of the interface.
-10. Only a change to the entry points' names, inputs, results or documented
-    errors can break an integration. The database schema, including its
-    functions, and the storage layout are internal and may change in any
-    release. The engine doesn't block direct access, because its own functions
-    use the same APIs with the user's token (rule 3.1): row level security
-    still limits a user to their own rows and files, but such access is
-    unsupported.
+8. The interface is the entry points, as [openapi.yaml](openapi.yaml)
+   documents them, and Supabase's own APIs. Only a change to one of these is
+   a breaking change. The database schema, including its functions, and the
+   storage layout may change at any time, so an integration doesn't rely on
+   them. It may read a file through the Storage API, but only at a bucket and
+   path that an entry point returned.
 
 ## 7. Deployment
 

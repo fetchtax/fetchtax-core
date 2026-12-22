@@ -24,6 +24,10 @@ info:
       `retry_after_seconds` where the answer gives it.
     - The user's access token must stay valid for 60 seconds after each call.
     - The engine ignores body fields it doesn't know.
+    - Only a change to the operations described here, or to Supabase's own
+      APIs, is a breaking change. The database schema and the storage layout
+      may change at any time
+      ([ground rules 6.8](https://github.com/fetchtax/fetchtax-core/blob/main/docs/ground-rules.md#breaking-changes)).
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
@@ -1004,10 +1008,10 @@ components:
             - type: "null"
         archive_bucket:
           type: [string, "null"]
-          description: The Storage bucket of the finished ZIP; `null` until the job is complete.
+          description: The Storage bucket of the finished ZIP; `null` until the job is complete. Use it as returned, because the bucket may change.
         archive_path:
           type: [string, "null"]
-          description: The ZIP's path in `archive_bucket`, starting with the user's id; `null` until the job is complete.
+          description: The ZIP's path in `archive_bucket`; `null` until the job is complete. Use it as returned, because the path's structure may change.
         files:
           type: array
           description: The files the ZIP holds, once planned.
