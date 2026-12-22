@@ -12,11 +12,11 @@ with Supabase Auth and calls six entry points over HTTP, in this order. The
 6. [Delete all of a user's data](#6-delete-all-of-a-users-data): `data-delete-all`
 
 This page explains when to call what. The interface itself, with every
-request, response, error and an example of each, is the OpenAPI 3.1
-specification **[openapi.yaml](openapi.yaml)**. Open it in any OpenAPI viewer
-(for example `npx @redocly/cli preview-docs docs/openapi.yaml`), import it into
-Postman, or generate a client from it. CI checks every call of the
-end-to-end tests against it, so it matches the engine.
+request, response, error and an example of each, is in the
+**[API reference](https://fetchtax.github.io/fetchtax-core/)**. It is generated
+from the OpenAPI 3.1 specification [openapi.yaml](openapi.yaml), which you can
+import into Postman or generate a client from. CI checks every call of the
+end-to-end tests against the specification, so it matches the engine.
 
 ## How to call the engine
 
