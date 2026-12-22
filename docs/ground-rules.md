@@ -267,6 +267,15 @@ The integration is responsible for:
    account a user may use, and storing the connection through
    `source-connect` (rules 2.14 and 3.10).
 
+### Breaking changes
+
+8. The interface is the entry points, as [openapi.yaml](openapi.yaml)
+   documents them, and Supabase's own APIs. Only a change to one of these is
+   a breaking change. The database schema, including its functions, and the
+   storage layout may change at any time, so an integration doesn't rely on
+   them. It may read a file through the Storage API, but only at a bucket and
+   path that an entry point returned.
+
 ## 7. Deployment
 
 1. One pipeline deploys the whole engine to any Supabase project, the same

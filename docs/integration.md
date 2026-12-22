@@ -37,6 +37,17 @@ curl -X POST "https://<ref>.supabase.co/functions/v1/export-run" \
   status and `{ "code", "message" }`.
 - The user's access token must stay valid for 60 seconds after each call.
 
+## What you can rely on
+
+The interface is the entry points, as the API reference documents them, and
+Supabase's own APIs, such as Auth. Only a change to one of these is a breaking
+change.
+
+The database schema and the storage layout may change at any time, so don't
+read the engine's tables, call its database functions or build storage paths
+yourself. Read a file from Supabase Storage only at a bucket and path that an
+entry point returned, and use both exactly as returned.
+
 ## Resuming work and retries
 
 No call takes longer than 60 seconds. When work remains, the answer says so:
@@ -64,9 +75,10 @@ an account rule that matches no entry needs a new job with new rules).
 **When:** a user adds a Stripe, Shopify or PayPal account.
 
 `source-connect` stores the account's credentials for the user, encrypted,
-and returns its `connection_id`. The body names the data source in `source`
-(`stripe`, `shopify` or `paypal`). Your application decides which account a
-user may use, for example with a form for an API key or an OAuth flow. Each
+and returns its `connection_id`. Store the id with your user: the other calls
+need it, and no entry point lists a user's connections. The body names the
+data source in `source` (`stripe`, `shopify` or `paypal`). Your application
+decides which account a user may use, for example with a form for an API key or an OAuth flow. Each
 data source's fields are in the spec (`sourceConnect`, one request schema per
 data source) and on the [adapter's page](adapters.md).
 

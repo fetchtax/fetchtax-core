@@ -13,9 +13,9 @@ two tables of the user it works for:
   retried. It holds what was asked, the answer's status, how many records came
   back and the data source's error, if any.
 
-Both are written with the user's access token like every other row, so the
-user (or the integration on the user's behalf) reads them through the Data
-API, and in Supabase Studio's SQL editor:
+The log is for debugging. Its tables may change at any time, so an
+integration doesn't rely on them (ground rules 6.8). Read them in Supabase
+Studio's SQL editor:
 
 ```sql
 -- The last calls, newest first
