@@ -9,7 +9,8 @@ a "should": deviate from that only with a reason written in the pull request.
 1. fetchtax-core is a headless engine: one Supabase project (database,
    Storage and edge functions) and no other server, runtime or workflow tool.
 2. It works without the share.fetch.tax frontend. Any application or test
-   harness, "the integration", drives it over HTTP (section 6).
+   harness, "the integration", drives it over HTTP, through the interface in
+   rules 6.8 to 6.10.
 3. The engine only knows "the current user". The integration decides what a
    user is: a person, a workspace, a client or anything else.
 4. The repository is the source of truth. Every Supabase object (tables,
@@ -270,6 +271,25 @@ The integration is responsible for:
    example with a form for an API key or an OAuth flow, establishing which
    account a user may use, and storing the connection through
    `source-connect` (rules 2.14 and 3.10).
+
+### The interface
+
+8. The integration uses only two things: the engine's entry points, as
+   [openapi.yaml](openapi.yaml) describes them, and Supabase Auth. It doesn't
+   call the Data API or the Storage API and doesn't connect to Postgres. The
+   one thing it fetches from Storage is a link that an entry point returned
+   (rule 6.4), which it uses as it is.
+9. Whatever an integration needs has an entry point. Entry points don't
+   return buckets, paths or table names. The request log
+   ([request-log.md](request-log.md)) is for the operator to debug with, for
+   example in Supabase Studio, and not part of the interface.
+10. Only a change to the entry points' names, inputs, results or documented
+    errors can break an integration. The database schema, including its
+    functions, and the storage layout are internal and may change in any
+    release. The engine doesn't block direct access, because its own functions
+    use the same APIs with the user's token (rule 3.1): row level security
+    still limits a user to their own rows and files, but such access is
+    unsupported.
 
 ## 7. Deployment
 
