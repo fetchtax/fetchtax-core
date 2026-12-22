@@ -57,8 +57,8 @@ a "should": deviate from that only with a reason written in the pull request.
 8. A function holds at most one data source response or one stored file piece
    in memory at a time, and streams bodies where it can.
 9. Logs never contain access or refresh tokens, API keys, passwords,
-   credentials of connected services or the content of a user's data. Ids,
-   counts, sizes and error messages may be logged.
+   credentials of connected services, signed download links or the content of
+   a user's data. Ids, counts, sizes and error messages may be logged.
 10. The Supabase URL and keys come from the platform's environment
     (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`). Every other setting, such
     as a time budget or a data source's base URL, is an edge function secret
@@ -256,8 +256,12 @@ The integration is responsible for:
    seconds after the call starts.
 3. **Resuming work:** calling a function again while it reports that work
    remains, waiting as long as it asks.
-4. **Downloading results:** reading a finished export's ZIP from Storage
-   with the user's access token. The engine offers no download link.
+4. **Downloading results:** asking the engine, with the user's access token,
+   for a link to a finished export's ZIP, and downloading the ZIP from it.
+   The integration doesn't need to know which bucket or path the engine
+   stores the ZIP at. The link is signed by Supabase Storage, works without
+   an access token, and expires, at the latest when the export does (rule
+   4.1). The integration asks for a new one when it needs it.
 5. **Clean-up:** calling `data-purge-expired` whenever it needs to guarantee
    that no expired data remains, for example on a schedule of its own.
 6. **Deleting a user:** calling `data-delete-all`, then deleting the user
